@@ -96,8 +96,37 @@ def retail_pipeline():
         finally:
             con.close()
 
+    @task
+    def export_monthly_revenue() -> None:
+        import duckdb
+
+        export_dir = LAB_HOME / "data" / "export"
+        export_dir.mkdir(parents=True, exist_ok=True)
+
+        output_file = export_dir / "monthly_revenue.csv"
+
+        con = duckdb.connect(str(DB_PATH), read_only=True)
+        try:
+            con.execute(f"""
+                COPY (
+                    SELECT
+                        ym,
+                        SUM(revenue) AS total_revenue
+                    FROM dw.mart_monthly_revenue
+                    GROUP BY ym
+                    ORDER BY ym
+                )
+                TO '{output_file.as_posix()}'
+                (HEADER, DELIMITER ',')
+            """)
+            print(f"Monthly revenue exported to: {output_file}")
+        finally:
+            con.close()
+
     loaded = extract_load(check_source_files())
-    loaded >> dbt_run >> dbt_test >> report()
+    report_task = report()
+    export_task = export_monthly_revenue()
+    loaded >> dbt_run >> dbt_test >> report_task >> export_task
 
 
 retail_pipeline()
